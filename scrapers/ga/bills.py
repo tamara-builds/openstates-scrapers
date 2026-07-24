@@ -190,7 +190,20 @@ class GABillScraper(Scraper):
         }
         sid = SESSION_SITE_IDS[session]
 
-        self.scrape_subjects(sid)
+        # Subjects come from a separate REST API (legis.ga.gov/api) than the
+        # main SOAP legislation data below (webservices.legis.ga.gov) -- that
+        # SOAP client has real retry/backoff (see util.backoff), but nothing
+        # here ever protected the REST side, including get_token() itself,
+        # which isn't even inside scrape_subjects's own try/except. A single
+        # connection hiccup on this unrelated auth endpoint was taking down
+        # the entire scrape over subject tags, which are non-critical bill
+        # metadata -- confirmed as the likely cause of GA's N2_CONNECTIVITY
+        # failures (near-zero files landed, no other site-wide symptom).
+        try:
+            self.scrape_subjects(sid)
+        except Exception as e:
+            self.warning(f"Could not load subjects for session {sid}, continuing without them: {e}")
+            self._subjects = defaultdict(list)
 
         legislation = backoff(self.lservice.GetLegislationForSession, sid)[
             "LegislationIndex"
