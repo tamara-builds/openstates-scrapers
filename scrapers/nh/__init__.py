@@ -9,6 +9,15 @@ class NewHampshire(State):
         "bills": NHBillScraper,
         "events": NHEventScraper,
     }
+    # bills.py fetches each bill's version page individually via
+    # gc.nh.gov/bill_Status/billinfo.aspx with no delay between requests --
+    # confirmed via a live run (2026-07-24) that the server accepts ~1,000
+    # unthrottled requests over ~12 minutes, then starts dropping connections
+    # (RemoteDisconnected, escalating retry backoff, eventual connect
+    # timeout). Same SCRAPELIB_RPM pattern already used for ia/vt/ks/nd/ct/
+    # va/sc/pa/ca to cap our own request rate instead of hammering their
+    # server unthrottled.
+    settings = dict(SCRAPELIB_RPM=20)
     legislative_sessions = [
         {
             "identifier": "2011",
