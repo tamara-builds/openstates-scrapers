@@ -115,6 +115,14 @@ class MIBillScraper(Scraper):
         seen_subs = {}
         for row in page.xpath("//div[@id='History']/table/tbody/tr"):
             when = row.xpath("td[1]/text()")[0]
+            # Some action rows' date cells carry a stray, unescaped "<" directly
+            # after the date (e.g. "4/29/2025<"), which crashes dateutil.parser.parse
+            # and kills the entire scrape on whatever bill happens to hit it (seen
+            # repeatedly on HB 4401, 2025-2026 session). Extract just the date
+            # portion instead of trusting the cell's raw text wholesale.
+            date_match = re.match(r"\s*(\d{1,2}/\d{1,2}/\d{4})", when)
+            if date_match:
+                when = date_match.group(1)
             when = dateutil.parser.parse(when).date()
 
             action = row.xpath("string(td[3])").strip()
@@ -184,6 +192,10 @@ class MIBillScraper(Scraper):
         for row in page.xpath("//div[@id='History']/table/tbody/tr"):
             # Extract vote metadata
             when = row.xpath("td[1]/text()")[0]
+            # Same stray-"<" date-cell issue as scrape_actions above -- same table.
+            date_match = re.match(r"\s*(\d{1,2}/\d{1,2}/\d{4})", when)
+            if date_match:
+                when = date_match.group(1)
             when = dateutil.parser.parse(when).date()
             action = row.xpath("string(td[3])").strip()
             journal = row.xpath("string(td[2])").strip()
