@@ -126,6 +126,15 @@ class MIBillScraper(Scraper):
             when = dateutil.parser.parse(when).date()
 
             action = row.xpath("string(td[3])").strip()
+            if not action:
+                # Some rows' action-description cells are empty -- same
+                # malformed-row pattern as the stray "<" date issue above
+                # (confirmed on HB 4401, 2025-2026 session: one action row's
+                # date cell was corrupted, another row's description cell is
+                # blank). OCD requires actions[].description minLength: 1,
+                # so an empty action crashes the whole scrape. Skip the row
+                # instead of fabricating text the site itself didn't provide.
+                continue
 
             journal = row.xpath("string(td[2])").strip()
 
@@ -187,7 +196,6 @@ class MIBillScraper(Scraper):
                     )
 
     def scrape_votes(self, bill: Bill, page: lxml.html.HtmlElement):
-
         # Iterate through vote history table rows
         for row in page.xpath("//div[@id='History']/table/tbody/tr"):
             # Extract vote metadata
@@ -299,7 +307,6 @@ class MIBillScraper(Scraper):
         legislative_session: str,
         chamber: str,
     ) -> str:
-
         journal_match = re.search(r"[HS]J\s+(\d+)", journal_reference)
         if not journal_match:
             self.warning(f"Could not extract journal number from '{journal_reference}'")
