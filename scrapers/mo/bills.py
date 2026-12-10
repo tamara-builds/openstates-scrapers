@@ -42,6 +42,7 @@ class UnrecognizedSessionType(BaseException):
 
 class MOBillScraper(Scraper, LXMLMixin):
     _house_base_url = "https://www.house.mo.gov"
+    _house_archive_url = "https://archive.house.mo.gov"
     # List of URLS that aren't working when we try to visit them (but
     # probably should work):
     _bad_urls = []
@@ -395,10 +396,25 @@ class MOBillScraper(Scraper, LXMLMixin):
         self.info("Scraping bills from lower chamber.")
         session_id = self._get_session_code(session)
 
-        bill_list_content = self.get(
-            f"https://documents.house.mo.gov/xml/{session_id}-BillList.xml"
-        )
-        bl_response = lxml.etree.fromstring(bill_list_content.content)
+        bill_list_url = f"https://documents.house.mo.gov/xml/{session_id}-BillList.xml"
+        bill_list_content = self.get(bill_list_url)
+        try:
+            bl_response = lxml.etree.fromstring(bill_list_content.content)
+        except lxml.etree.XMLSyntaxError:
+            bl_response = None
+        if bl_response is None or bl_response.tag != "ROOT":
+            # The House serves this XML only for recent sessions; for older ones the
+            # URL answers 200 with an HTML error page. Past sessions are on the
+            # House's archive site as HTML.
+            self.warning(
+                f"{bill_list_url} isn't an XML bill list "
+                f"({bill_list_content.status_code}, "
+                f"{bill_list_content.headers.get('content-type')}, "
+                f"{len(bill_list_content.content)} bytes); "
+                f"reading the House bills from {self._house_archive_url} instead"
+            )
+            yield from self._scrape_lower_chamber_archive(session, bill_list_url)
+            return
 
         for bill in bl_response.xpath("//BillXML"):
             bill_url = bill.xpath("./BillXMLLink/text()")[0]
@@ -420,6 +436,246 @@ class MOBillScraper(Scraper, LXMLMixin):
             yield from self.parse_house_bill(
                 ib_response, bill_id, bill_year, bill_code, session
             )
+
+    # Past sessions: the House's archive site, in HTML. Each bill's pages are turned
+    # into the same <BillInformation> document the XML feed has, so parse_house_bill
+    # (titles, sponsors, actions, roll calls, versions) handles both sources.
+
+    def _scrape_lower_chamber_archive(self, session, xml_url):
+        year = session[:4]
+        code = "R" if len(session) == 4 else session[4:]
+        list_url = f"{self._house_archive_url}/BillList.aspx?year={year}&code={code}"
+        try:
+            page = lxml.html.fromstring(self.get(list_url).content)
+        except HTTPError as e:
+            raise RuntimeError(
+                f"No House bill list for {session}: {xml_url} isn't XML and "
+                f"{list_url} failed ({e})"
+            ) from None
+        bill_ids = []
+        for href in page.xpath('//table[@id="reportgrid"]//a/@href'):
+            match = re.search(r"[Bb]ill\.aspx\?bill=([A-Z]+\d+)&", href)
+            if match and match.group(1) not in bill_ids:
+                bill_ids.append(match.group(1))
+        if not bill_ids:
+            raise RuntimeError(
+                f"No House bill list for {session}: {xml_url} isn't XML and "
+                f"{list_url} lists no bills"
+            )
+        self.info(f"{len(bill_ids)} House bills listed at {list_url}")
+
+        if code == "R":
+            # The list leaves out the budget bills numbered from HB 2000 (2025:
+            # HB 2002-2013 and 2017-2020), though their pages exist.
+            found = []
+            for number in range(2000, 2100):
+                bill_id = f"HB{number}"
+                if bill_id not in bill_ids and self._archive_bill_page(
+                    bill_id, year, code
+                ):
+                    found.append(bill_id)
+            self.info(f"{len(found)} budget bills not on the list: {found}")
+            bill_ids += found
+
+        for bill_id in bill_ids:
+            yield from self._scrape_archive_bill(bill_id, year, code, session)
+
+    @lru_cache(maxsize=256)
+    def _archive_bill_page(self, bill_id, year, code):
+        """The bill's archive page, or None if the House has no such bill."""
+        url = (
+            f"{self._house_archive_url}/BillContent.aspx"
+            f"?bill={bill_id}&year={year}&code={code}&style=new"
+        )
+        try:
+            page = lxml.html.fromstring(self.get(url).content)
+        except HTTPError as e:
+            self.warning(f"Could not fetch {url}: {e}")
+            self._bad_urls.append(url)
+            return None
+        title = page.xpath('//*[@class="entry-title"]/div')
+        if not title or not title[0].text_content().strip():
+            return None
+        page.make_links_absolute(url)
+        return page, url
+
+    def _scrape_archive_bill(self, bill_id, year, code, session):
+        found = self._archive_bill_page(bill_id, year, code)
+        if not found:
+            self.warning(f"{bill_id}: listed, but its archive page is blank")
+            return
+        page, url = found
+        try:
+            info = self._archive_bill_information(page, bill_id, year, code)
+        except (HTTPError, IndexError, ValueError) as e:
+            self.warning(f"{bill_id}: could not read its archive pages ({e}); skipped")
+            self._bad_urls.append(url)
+            return
+        prefix, number = re.match(r"([A-Z]+)(\d+)", bill_id).groups()
+        for obj in self.parse_house_bill(
+            info, f"{prefix} {number}", year, code, session
+        ):
+            if isinstance(obj, Bill):
+                obj.add_source(url)
+                if not obj.sponsorships and prefix == "HEC":
+                    obj.add_sponsorship(
+                        "Petition",
+                        entity_type="",
+                        classification="primary",
+                        primary=True,
+                    )
+            yield obj
+
+    def _archive_bill_information(self, page, bill_id, year, code):
+        def clean(el):
+            return re.sub(r"\s+", " ", el.text_content()).strip()
+
+        def text(parent, tag, value):
+            lxml.etree.SubElement(parent, tag).text = value
+            return parent
+
+        meta = {}
+        for row in page.xpath("//table/tr[th and td]"):
+            meta[clean(row.xpath("th")[0])] = row.xpath("td")[0]
+
+        root = lxml.etree.Element("ROOT")
+        info = lxml.etree.SubElement(root, "BillInformation")
+        text(info, "BillNumber", bill_id)
+        text(info, "CurrentBillString", clean(meta["Bill String:"]))
+        title = lxml.etree.SubElement(info, "Title")
+        description = page.xpath('//*[@class="BillDescription"]')
+        text(title, "LongTitle", clean(description[0]) if description else "")
+
+        sponsor = meta.get("Sponsor:")
+        sponsor = clean(sponsor) if sponsor is not None else ""
+        # an HEC (petition for a recount) has no member sponsor; the XML path then
+        # records a "Petition" sponsorship, added in _scrape_archive_bill
+        if sponsor and sponsor != "Petition":
+            element = lxml.etree.SubElement(info, "Sponsor")
+            text(element, "SponsorType", "Sponsor")
+            text(element, "FullName", self.normalize_sponsor_name(sponsor))
+
+        query = f"bill={bill_id}&year={year}&code={code}"
+        cosponsors = lxml.html.fromstring(
+            self.get(f"{self._house_archive_url}/CoSponsors.aspx?{query}").content
+        )
+        for row in cosponsors.xpath("//table//tr[td]"):
+            cells = row.xpath("td")
+            if len(cells) >= 2 and clean(cells[0]):
+                element = lxml.etree.SubElement(info, "Sponsor")
+                text(element, "SponsorType", "Co-Sponsor")
+                text(element, "FullName", clean(cells[0]))
+
+        actions_url = f"{self._house_archive_url}/BillActions.aspx?{query}"
+        actions = lxml.html.fromstring(self.get(actions_url).content)
+        last = None
+        for row in actions.xpath("//table/tr[td]"):
+            cells = row.xpath("td")
+            if len(cells) < 3:
+                continue
+            date = clean(cells[0])
+            if not date:
+                # a continuation of the previous action's description
+                if last is not None:
+                    description = last.find("Description")
+                    description.text = f"{description.text} {clean(cells[2])}".strip()
+                continue
+            last = self._archive_action(
+                info, cells, clean, f"{self._house_archive_url}/Bill.aspx?{query}"
+            )
+        for action in info.findall("Action"):
+            self._archive_roll_call(action)
+
+        sections = {}
+        for row in page.xpath('//div[contains(@class,"DocRow")]'):
+            header = row.xpath(
+                'preceding-sibling::div[contains(@class,"DocHeaderRow")][1]'
+            )
+            links = [
+                a.get("href").strip()
+                for a in row.xpath(".//a[@href]")
+                if ".pdf" in a.get("href")
+            ]
+            if header and links and "/rollcalls/" not in links[0]:
+                sections.setdefault(clean(header[0]), []).append((row, links[0]))
+
+        for row, link in sections.get("Bill Text", []):
+            element = lxml.etree.SubElement(info, "BillText")
+            text(element, "BillTextLink", link)
+            text(element, "DocumentName", self._archive_doc_name(row, clean))
+        for row, link in sections.get("Bill Summary", []):
+            element = lxml.etree.SubElement(info, "BillSummary")
+            text(element, "SummaryTextLink", link)
+            text(element, "DocumentName", self._archive_doc_name(row, clean))
+        for row, link in sections.get("Amendments", []):
+            element = lxml.etree.SubElement(info, "Amendment")
+            text(element, "AmendmentText", link)
+            # the XML feed's AmendmentDescription is the floor label ("HA 1", "SA 2"),
+            # in the page's label after the LR number; without one,
+            # parse_house_bill_versions names the amendment by its file
+            cell = row.xpath('.//div[contains(@class,"DocInfoCell")]')
+            label = re.search(r"\b[HS]A \d+\b", clean(cell[0]) if cell else "")
+            if label:
+                text(element, "AmendmentDescription", label.group(0))
+            status = [
+                img.get("title")
+                for img in row.xpath(".//img[@title]")
+                if img.get("title")
+                in ("Adopted", "Defeated", "Distributed", "Withdrawn")
+            ]
+            text(element, "StatusDescription", status[0] if status else "")
+        for row, link in sections.get("Fiscal Note", []):
+            text(lxml.etree.SubElement(info, "FiscalNote"), "FiscalNoteLink", link)
+        for row, link in sections.get("Testimony", []):
+            text(lxml.etree.SubElement(info, "Witness"), "WitnessFormsLink", link)
+        return root
+
+    def _archive_doc_name(self, row, clean):
+        name = row.xpath('.//div[contains(@class,"textType")]')
+        return clean(name[0]) if name else ""
+
+    def _archive_action(self, info, cells, clean, link):
+        action = lxml.etree.SubElement(info, "Action")
+        lxml.etree.SubElement(action, "Link").text = link
+        lxml.etree.SubElement(action, "Description").text = clean(cells[2])
+        month, day, year = clean(cells[0]).split("/")
+        lxml.etree.SubElement(
+            action, "PubDate"
+        ).text = f"{year}-{int(month):02d}-{int(day):02d}"
+        # the journal column: "H 1380 - 1381", "S 1179" or empty
+        journal = re.match(r"([HS])\s*(\d+)(?:\s*-\s*(\d+))?", clean(cells[1]))
+        if journal:
+            chamber = "House" if journal.group(1) == "H" else "Senate"
+            start = journal.group(2)
+            lxml.etree.SubElement(action, f"{chamber}JournalStartPage").text = start
+            lxml.etree.SubElement(action, f"{chamber}JournalEndPage").text = (
+                journal.group(3) or start
+            )
+            for href in cells[1].xpath(".//a/@href") + cells[2].xpath(".//a/@href"):
+                # the House links its journal through a PDF viewer: ...?file=<pdf>#page=N
+                pdf = re.search(r"file=(\S+?\.pdf(?:#page=\d+)?)", href)
+                if pdf:
+                    lxml.etree.SubElement(action, "JournalLink").text = pdf.group(1)
+                    break
+        return action
+
+    def _archive_roll_call(self, action):
+        """Move "... - AYES: 95 NOES: 34 PRESENT: 25" into a <RollCall>, as in the XML,
+        so parse_house_actions rebuilds the same action text and vote."""
+        description = action.find("Description")
+        match = re.search(
+            r"^(.*?)\s*(?:-\s*)?AYES:\s*(\d*)\s*NOES:\s*(\d*)\s*PRESENT:\s*(\d*)\s*$",
+            description.text or "",
+        )
+        if not match:
+            return
+        description.text = match.group(1)
+        roll = lxml.etree.Element("RollCall")
+        for tag, value in zip(
+            ("TotalYes", "TotalNo", "TotalPresent"), match.groups()[1:]
+        ):
+            lxml.etree.SubElement(roll, tag).text = value
+        action.insert(list(action).index(description) + 1, roll)
 
     def parse_house_bill(self, response, bill_id, bill_year, bill_code, session):
         official_title = response.xpath("//BillInformation/CurrentBillString/text()")[0]
@@ -770,7 +1026,7 @@ class MOBillScraper(Scraper, LXMLMixin):
             path_name = path.split("/")[-1].replace(".pdf", "")
             summary_name = f"Amendment {version or path_name}"
 
-            status_desc = row.xpath("./StatusDescription/text()")[0]
+            status_desc = (row.xpath("./StatusDescription/text()") or [""])[0]
             if status_desc:
                 summary_name = f"{summary_name} ({status_desc})"
 
