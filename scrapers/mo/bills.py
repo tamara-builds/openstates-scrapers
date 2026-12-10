@@ -397,20 +397,29 @@ class MOBillScraper(Scraper, LXMLMixin):
         session_id = self._get_session_code(session)
 
         bill_list_url = f"https://documents.house.mo.gov/xml/{session_id}-BillList.xml"
-        bill_list_content = self.get(bill_list_url)
+        bl_response = None
         try:
-            bl_response = lxml.etree.fromstring(bill_list_content.content)
-        except lxml.etree.XMLSyntaxError:
-            bl_response = None
+            bill_list_content = self.get(bill_list_url)
+        except HTTPError as e:
+            # (scrapelib has already retried) the House may one day answer old
+            # URLs with an error status instead of the error page below
+            problem = f"failed ({e})"
+        else:
+            try:
+                bl_response = lxml.etree.fromstring(bill_list_content.content)
+            except lxml.etree.XMLSyntaxError:
+                pass
+            problem = (
+                f"isn't an XML bill list ({bill_list_content.status_code}, "
+                f"{bill_list_content.headers.get('content-type')}, "
+                f"{len(bill_list_content.content)} bytes)"
+            )
         if bl_response is None or bl_response.tag != "ROOT":
             # The House serves this XML only for recent sessions; for older ones the
             # URL answers 200 with an HTML error page. Past sessions are on the
             # House's archive site as HTML.
             self.warning(
-                f"{bill_list_url} isn't an XML bill list "
-                f"({bill_list_content.status_code}, "
-                f"{bill_list_content.headers.get('content-type')}, "
-                f"{len(bill_list_content.content)} bytes); "
+                f"{bill_list_url} {problem}; "
                 f"reading the House bills from {self._house_archive_url} instead"
             )
             yield from self._scrape_lower_chamber_archive(session, bill_list_url)
@@ -541,7 +550,11 @@ class MOBillScraper(Scraper, LXMLMixin):
         root = lxml.etree.Element("ROOT")
         info = lxml.etree.SubElement(root, "BillInformation")
         text(info, "BillNumber", bill_id)
-        text(info, "CurrentBillString", clean(meta["Bill String:"]))
+        bill_string = meta.get("Bill String:")
+        if bill_string is None:
+            # caught in _scrape_archive_bill: the bill is skipped and named
+            raise ValueError('its page has no "Bill String:" row')
+        text(info, "CurrentBillString", clean(bill_string))
         title = lxml.etree.SubElement(info, "Title")
         description = page.xpath('//*[@class="BillDescription"]')
         text(title, "LongTitle", clean(description[0]) if description else "")

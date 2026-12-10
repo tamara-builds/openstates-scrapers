@@ -79,6 +79,49 @@ class TestHouseArchive(unittest.TestCase):
             any("BillContent" in c.args[0] for c in scraper.get.call_args_list)
         )
 
+    def test_falls_back_to_the_archive_when_the_xml_list_answers_an_error(self):
+        scraper = make_scraper()
+
+        def get(url, **kwargs):
+            if url.endswith("-BillList.xml"):
+                raise HTTPError(mock.Mock(status_code=500, url=url))
+            return fake_get(url, **kwargs)
+
+        scraper.get = mock.Mock(side_effect=get)
+        listed = []
+        scraper._scrape_archive_bill = mock.Mock(
+            side_effect=lambda bill_id, *args: listed.append(bill_id) or []
+        )
+
+        list(scraper._scrape_lower_chamber("2025S1"))
+
+        self.assertEqual(len(listed), 11)
+        warning = scraper.warning.call_args_list[0].args[0]
+        self.assertIn("253-BillList.xml failed (500", warning)
+        self.assertIn("instead", warning)
+
+    def test_a_bill_page_without_a_bill_string_is_skipped_and_named(self):
+        scraper = make_scraper()
+        content_url = f"{ARCHIVE}/BillContent.aspx?bill=HB2&year=2025&code=S1&style=new"
+
+        def get(url, **kwargs):
+            response = fake_get(url, **kwargs)
+            if url == content_url:
+                response.content = response.content.replace(
+                    b"Bill String:", b"Something else:"
+                )
+            return response
+
+        scraper.get = mock.Mock(side_effect=get)
+
+        objects = list(scraper._scrape_archive_bill("HB2", "2025", "S1", "2025S1"))
+
+        self.assertEqual(objects, [])
+        warning = scraper.warning.call_args_list[0].args[0]
+        self.assertIn("HB2", warning)
+        self.assertIn("Bill String:", warning)
+        self.assertIn("skipped", warning)
+
     def test_a_clear_error_when_the_archive_list_fails_too(self):
         scraper = make_scraper()
         with self.assertRaises(RuntimeError) as raised:
