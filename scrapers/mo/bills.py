@@ -401,9 +401,13 @@ class MOBillScraper(Scraper, LXMLMixin):
         try:
             bill_list_content = self.get(bill_list_url)
         except HTTPError as e:
-            # (scrapelib has already retried) the House may one day answer old
-            # URLs with an error status instead of the error page below
-            problem = f"failed ({e})"
+            # The House may one day take an old list down (404, 410) instead of
+            # serving the error page below. Any other status, 5xx included, stops
+            # the run: a lasting 500 on the current session mustn't quietly switch
+            # it to the archive's HTML.
+            if e.response.status_code not in (404, 410):
+                raise
+            problem = f"is gone ({e})"
         else:
             try:
                 bl_response = lxml.etree.fromstring(bill_list_content.content)

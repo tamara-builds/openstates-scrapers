@@ -79,12 +79,12 @@ class TestHouseArchive(unittest.TestCase):
             any("BillContent" in c.args[0] for c in scraper.get.call_args_list)
         )
 
-    def test_falls_back_to_the_archive_when_the_xml_list_answers_an_error(self):
+    def xml_list_answers(self, status):
         scraper = make_scraper()
 
         def get(url, **kwargs):
             if url.endswith("-BillList.xml"):
-                raise HTTPError(mock.Mock(status_code=500, url=url))
+                raise HTTPError(mock.Mock(status_code=status, url=url, text=""))
             return fake_get(url, **kwargs)
 
         scraper.get = mock.Mock(side_effect=get)
@@ -92,13 +92,28 @@ class TestHouseArchive(unittest.TestCase):
         scraper._scrape_archive_bill = mock.Mock(
             side_effect=lambda bill_id, *args: listed.append(bill_id) or []
         )
+        return scraper, listed
 
-        list(scraper._scrape_lower_chamber("2025S1"))
+    def test_falls_back_to_the_archive_when_the_xml_list_is_gone(self):
+        for status in (404, 410):
+            with self.subTest(status=status):
+                scraper, listed = self.xml_list_answers(status)
 
-        self.assertEqual(len(listed), 11)
-        warning = scraper.warning.call_args_list[0].args[0]
-        self.assertIn("253-BillList.xml failed (500", warning)
-        self.assertIn("instead", warning)
+                list(scraper._scrape_lower_chamber("2025S1"))
+
+                self.assertEqual(len(listed), 11)
+                warning = scraper.warning.call_args_list[0].args[0]
+                self.assertIn(f"253-BillList.xml is gone ({status}", warning)
+                self.assertIn("instead", warning)
+
+    def test_a_server_error_on_the_xml_list_stops_the_run(self):
+        scraper, listed = self.xml_list_answers(500)
+
+        with self.assertRaises(HTTPError):
+            list(scraper._scrape_lower_chamber("2025S1"))
+
+        self.assertEqual(listed, [])
+        scraper.warning.assert_not_called()
 
     def test_a_bill_page_without_a_bill_string_is_skipped_and_named(self):
         scraper = make_scraper()
