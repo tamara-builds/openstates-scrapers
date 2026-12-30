@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?><roll_call_vote>
+  <congress>119</congress>
+  <session>1</session>
+  <congress_year>2025</congress_year>
+  <vote_number>191</vote_number>
+  <vote_date>April 5, 2025,  02:26 AM</vote_date>
+  <modify_date>April 5, 2025,  03:10 AM</modify_date>
+  <vote_question_text>On the Concurrent Resolution H.Con.Res. 14</vote_question_text>
+  <vote_document_text>A concurrent resolution establishing the congressional budget for the United States Government for fiscal year 2025 and setting forth the appropriate budgetary levels for fiscal years 2026 through 2034.</vote_document_text>
+  <vote_result_text>Concurrent Resolution Agreed to (51-48)</vote_result_text>
+  <question>On the Concurrent Resolution</question>
+  <vote_title>H.Con.Res. 14, As Amended</vote_title>
+  <majority_requirement>1/2</majority_requirement>
+  <vote_result>Concurrent Resolution Agreed to</vote_result>
+  <document>
+    <document_congress>119</document_congress>
+    <document_type>H.Con.Res.</document_type>
+    <document_number>14</document_number>
+    <document_name>H.Con.Res. 14</document_name>
+    <document_title>A concurrent resolution establishing the congressional budget for the United States Government for fiscal year 2025 and setting forth the appropriate budgetary levels for fiscal years 2026 through 2034.</document_title>
+    <document_short_title>A concurrent resolution establishing the congressional budget for the United States Government for fiscal year 2025 and setting forth the appropriate budgetary levels for fiscal years 2026 through 2034.</document_short_title>
+  </document>
+  <amendment>
+    <amendment_number/>
+    <amendment_to_amendment_number/>
+    <amendment_to_amendment_to_amendment_number/>
+    <amendment_to_document_number/>
+    <amendment_to_document_short_title/>
+    <amendment_purpose>No Statement of Purpose on File.</amendment_purpose>
+  </amendment>
+  <count>
+    <yeas>51</yeas>
+    <nays>48</nays>
+    <present/>
+    <absent>1</absent>
+  </count>
+  <tie_breaker>
+    <by_whom/>
+    <tie_breaker_vote/>
+  </tie_breaker>
+  <members>
+    <member>
+      <member_full>Alsobrooks (D-MD)</member_full>
+      <last_name>Alsobrooks</last_name>
+      <first_name>Angela</first_name>
+      <party>D</party>
+      <state>MD</state>
+      <vote_cast>Nay</vote_cast>
+      <lis_member_id>S428</lis_member_id>
+    </member>
+    <member>
+      <member_full>Baldwin (D-WI)</member_full>
+      <last_name>Baldwin</last_name>
+      <first_name>Tammy</first_name>
+      <party>D</party>
+      <state>WI</state>
+      <vote_cast>Nay</vote_cast>
+      <lis_member_id>S354</lis_member_id>
+    </member>
+    </members>
+</roll_call_vote>

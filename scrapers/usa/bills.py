@@ -766,6 +766,10 @@ class USBillScraper(Scraper):
         if re.match(r"PN\d*", bill_id):
             return
 
+        # senate.gov writes "S.J.Res. 204"; the bill's own identifier, from
+        # BILLSTATUS's billType, is "SJRES 204"
+        bill_id = bill_id.upper()
+
         motion = page.xpath("//roll_call_vote/vote_question_text/text()")[0]
 
         result_text = page.xpath("//roll_call_vote/vote_result/text()")[0]
