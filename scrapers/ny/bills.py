@@ -501,29 +501,19 @@ class NYBillScraper(Scraper):
             if act_clause and act_clause != title:
                 bill.add_title(act_clause, note="Act clause")
 
-            # Senate sponsor's memos come with the print in the API answer;
-            # the Senate's page for that print shows the memo.
-            memo_text = self._clean_memo(bill_active_version.get("memo"))
-            print_no = bill_active_version["printNo"]
-            if memo_text:
-                memo_url = "{}/amendment/{}".format(
-                    senate_url.replace("http://", "https://"),
-                    active_version or "original",
-                )
+            # Senate sponsor's memos come with the print in the API answer.
+            # Link the main bill page: it always opens on the active print and
+            # its memo, so the link stays right when the bill is amended again.
+            if (bill_active_version.get("memo") or "").strip():
                 bill.add_document_link(
-                    f"Sponsor's Memo ({print_no})",
-                    memo_url,
+                    "Sponsor's Memo",
+                    senate_url.replace("http://", "https://"),
                     media_type="text/html",
                     on_duplicate="ignore",
                 )
-                bill.extras["sponsor_memo"] = {
-                    "print": print_no,
-                    "url": memo_url,
-                    "text": memo_text,
-                }
             elif bill_id.startswith("A"):
                 # Assembly memos aren't in the API: only on the Assembly page.
-                self._add_assembly_memo(bill, assembly_url, bill_id, print_no)
+                self._add_assembly_memo(bill, assembly_url, bill_id)
 
         for item in bill_data["previousVersions"]["items"]:
             companion_bill_id = item["basePrintNo"]
@@ -537,13 +527,9 @@ class NYBillScraper(Scraper):
 
         yield bill
 
-    @staticmethod
-    def _clean_memo(text):
-        lines = [line.rstrip() for line in (text or "").replace("\r", "").split("\n")]
-        text = "\n".join(lines).strip()
-        return re.sub(r"\n{3,}", "\n\n", text)
-
-    def _add_assembly_memo(self, bill, assembly_url, bill_id, print_no):
+    def _add_assembly_memo(self, bill, assembly_url, bill_id):
+        # The page takes no print number and always shows the active print's
+        # memo. Fetch it to link only bills that have one.
         url = assembly_url + "&default_fld=&leg_video=&Memo=Y"
         try:
             page = self.get(url, verify=False).text
@@ -561,19 +547,16 @@ class NYBillScraper(Scraper):
         memo = lxml.html.fromstring(f"<div>{match.group(1)}</div>")
         for style in memo.xpath("//style"):
             style.drop_tree()
-        for br in memo.xpath("//br"):
-            br.tail = "\n" + (br.tail or "")
         # the page writes "&nbsp" without its ";", so it stays literal
-        memo_text = self._clean_memo(memo.text_content().replace("&nbsp", ""))
+        memo_text = " ".join(memo.text_content().replace("&nbsp", "").split())
         if not memo_text or memo_text == "Memo not available":
             return
         bill.add_document_link(
-            f"Sponsor's Memo ({print_no})",
+            "Sponsor's Memo",
             url,
             media_type="text/html",
             on_duplicate="ignore",
         )
-        bill.extras["sponsor_memo"] = {"print": print_no, "url": url, "text": memo_text}
 
     def _assembly_floor_voted_bills(self):
         # Assembly advanced search can list the bills voted on each floor
