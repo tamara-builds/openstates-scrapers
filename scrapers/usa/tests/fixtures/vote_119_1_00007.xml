@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?><roll_call_vote>
+  <congress>119</congress>
+  <session>1</session>
+  <congress_year>2025</congress_year>
+  <vote_number>7</vote_number>
+  <vote_date>January 20, 2025,  06:12 PM</vote_date>
+  <modify_date>January 20, 2025,  06:44 PM</modify_date>
+  <vote_question_text>On Passage of the Bill S. 5</vote_question_text>
+  <vote_document_text>A bill to require the Secretary of Homeland Security to take into custody aliens who have been charged in the United States with theft, and for other purposes.</vote_document_text>
+  <vote_result_text>Bill Passed (64-35)</vote_result_text>
+  <question>On Passage of the Bill</question>
+  <vote_title>S. 5, As Amended</vote_title>
+  <majority_requirement>1/2</majority_requirement>
+  <vote_result>Bill Passed</vote_result>
+  <document>
+    <document_congress>119</document_congress>
+    <document_type>S.</document_type>
+    <document_number>5</document_number>
+    <document_name>S. 5</document_name>
+    <document_title>A bill to require the Secretary of Homeland Security to take into custody aliens who have been charged in the United States with theft, and for other purposes.</document_title>
+    <document_short_title/>
+  </document>
+  <amendment>
+    <amendment_number/>
+    <amendment_to_amendment_number/>
+    <amendment_to_amendment_to_amendment_number/>
+    <amendment_to_document_number/>
+    <amendment_to_document_short_title/>
+    <amendment_purpose>No Statement of Purpose on File.</amendment_purpose>
+  </amendment>
+  <count>
+    <yeas>64</yeas>
+    <nays>35</nays>
+    <present/>
+    <absent/>
+  </count>
+  <tie_breaker>
+    <by_whom/>
+    <tie_breaker_vote/>
+  </tie_breaker>
+  <members>
+    <member>
+      <member_full>Alsobrooks (D-MD)</member_full>
+      <last_name>Alsobrooks</last_name>
+      <first_name>Angela</first_name>
+      <party>D</party>
+      <state>MD</state>
+      <vote_cast>Nay</vote_cast>
+      <lis_member_id>S428</lis_member_id>
+    </member>
+    <member>
+      <member_full>Baldwin (D-WI)</member_full>
+      <last_name>Baldwin</last_name>
+      <first_name>Tammy</first_name>
+      <party>D</party>
+      <state>WI</state>
+      <vote_cast>Nay</vote_cast>
+      <lis_member_id>S354</lis_member_id>
+    </member>
+    </members>
+</roll_call_vote>

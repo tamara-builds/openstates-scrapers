@@ -681,7 +681,13 @@ class USBillScraper(Scraper):
 
     def scrape_votes(self, bill, xml):
         vote_urls = []
-        for row in xml.findall("bill/actions/item/recordedVotes/recordedVote"):
+        # Roll calls on the bill itself, then those on its amendments: BILLSTATUS
+        # lists amendment roll calls only under each amendment's own actions.
+        on_bill = xml.findall("bill/actions/item/recordedVotes/recordedVote")
+        on_amendments = xml.findall(
+            "bill/amendments/amendment/actions/actions/item/recordedVotes/recordedVote"
+        )
+        for row in on_bill + on_amendments:
             url = self.get_xpath(row, "url")
             chamber = self.get_xpath(row, "chamber")
             if (url, chamber) not in vote_urls:
@@ -748,8 +754,6 @@ class USBillScraper(Scraper):
 
         # note: not everything the senate votes on is a bill, this is OK
         # non bills include nominations and impeachments
-        doc_type = page.xpath("//roll_call_vote/document/document_type/text()")[0]
-
         if page.xpath("//roll_call_vote/amendment/amendment_to_document_number/text()"):
             bill_id = page.xpath(
                 "//roll_call_vote/amendment/amendment_to_document_number/text()"
@@ -770,7 +774,9 @@ class USBillScraper(Scraper):
 
         vote = VoteEvent(
             start_date=when,
-            bill_chamber="lower" if doc_type[0] == "H" else "upper",
+            # from the bill, not the document voted on: a Senate amendment to
+            # H.R. 1 has document type "S.Amdt."
+            bill_chamber="lower" if bill_id[0] == "H" else "upper",
             motion_text=motion,
             classification="passage",  # TODO
             result=result,
