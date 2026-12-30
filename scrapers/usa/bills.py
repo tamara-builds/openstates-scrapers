@@ -581,18 +581,37 @@ class USBillScraper(Scraper):
         bill.extras["sponsor_bioguides"] = all_sponsors
 
     def scrape_subjects(self, bill, xml):
-        for row in xml.findall("bill/subjects/billSubjects/legislativeSubjects/item"):
+        # BILLSTATUS 3.0.0 (GovInfo's current schema) has the subjects at
+        # bill/subjects/legislativeSubjects/item; older files at
+        # bill/subjects/billSubjects/legislativeSubjects/item.
+        rows = xml.findall("bill/subjects/legislativeSubjects/item") or xml.findall(
+            "bill/subjects/billSubjects/legislativeSubjects/item"
+        )
+        for row in rows:
             bill.add_subject(self.get_xpath(row, "name"))
 
+        # One broad area per bill (e.g. "Immigration"), a different kind of term
+        # from the legislative subjects, so it is kept apart from them.
+        policy_area = self.get_xpath(xml, "bill/policyArea/name")
+        if policy_area:
+            bill.extras["policy_area"] = policy_area
+
     def scrape_summaries(self, bill, xml):
+        # BILLSTATUS 3.0.0: bill/summaries/summary, described by actionDesc
+        # ("Introduced in Senate"); older files: bill/summaries/billSummaries/item,
+        # described by name.
+        rows = [(row, "actionDesc") for row in xml.findall("bill/summaries/summary")]
+        if not rows:
+            old = xml.findall("bill/summaries/billSummaries/item")
+            rows = [(row, "name") for row in old]
         seen_abstracts = set()
-        for row in xml.findall("bill/summaries/billSummaries/item"):
+        for row, note_field in rows:
             abstract = self.get_xpath(row, "text")
 
-            if abstract not in seen_abstracts:
+            if abstract and abstract not in seen_abstracts:
                 bill.add_abstract(
                     abstract=abstract,
-                    note=self.get_xpath(row, "name"),
+                    note=self.get_xpath(row, note_field),
                 )
                 seen_abstracts.add(abstract)
 

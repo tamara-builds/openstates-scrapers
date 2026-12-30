@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8'?>
+<billStatus>
+  <bill>
+    <number>4584</number>
+    <originChamber>House</originChamber>
+    <type>HR</type>
+    <congress>119</congress>
+    <actions />
+    <policyArea>
+      <name>Native Americans</name>
+    </policyArea>
+    <subjects>
+      <legislativeSubjects>
+        <item>
+          <name>Indian social and development programs</name>
+          <updateDate>2026-09-10T19:23:59Z</updateDate>
+        </item>
+      </legislativeSubjects>
+      <policyArea>
+        <name>Native Americans</name>
+        <updateDate>2025-09-12T16:11:49Z</updateDate>
+      </policyArea>
+    </subjects>
+    <summaries>
+      <summary>
+        <versionCode>00</versionCode>
+        <actionDate>2025-07-22</actionDate>
+        <actionDesc>Introduced in House</actionDesc>
+        <updateDate>2026-07-23T13:52:19Z</updateDate>
+        <text>&lt;p&gt;This bill updates references in the &lt;em&gt;U.S. Code&lt;/em&gt; to certain provisions in Title 25 (Indians). In 2016, Congress transferred certain provisions in Chapter 14 (Miscellaneous) and Chapter 19 (Indian Land Claims Settlements) of Title 25 to new chapters at the end of the title as part of an effort to reclassify the code. To reflect the reclassification of the code, this bill updates references to Title 25.&lt;/p&gt;</text>
+      </summary>
+    </summaries>
+    <title>To make technical amendments to update statutory references to certain provisions which were formerly classified to chapters 14 and 19 of title 25, United States Code, and to correct related technical errors.</title>
+  </bill>
+</billStatus>
