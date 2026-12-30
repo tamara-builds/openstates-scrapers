@@ -137,13 +137,20 @@ class MPBillScraper(Scraper):
                 classification="withdrawal",
             )
 
-        reports = page.xpath("//a[contains(@url, 'COMMITTEE%20REPORTS')]")
-        for report in reports:
-            bill.add_document_link(
-                report.xpath("text()")[0],
-                report.xpath("@url"),
-                media_type="application/pdf",
-            )
+        # Committee reports: the "House Report Number" and "Senate Report Number"
+        # rows link each report's PDF (e.g. "SCR 24-4 (HS1)", "24-18").
+        for chamber_name in ("House", "Senate"):
+            label = f"{chamber_name} Report Number"
+            for report in page.xpath(
+                f"//tr[th[contains(text(), '{label}')]]/td//a[@href]"
+            ):
+                number = " ".join(report.text_content().split())
+                bill.add_document_link(
+                    f"{chamber_name} Committee Report {number}".strip(),
+                    report.get("href"),
+                    media_type="application/pdf",
+                    on_duplicate="ignore",
+                )
 
         if last_action != "":
             if self.get_cell_text(
