@@ -442,16 +442,23 @@ class NYBillScraper(Scraper):
         # provides the HTML version documents and the Senate provides
         # the PDF version documents.
         amendments = bill_data["amendments"]["items"]
-        for key, amendment in amendments.items():
+        # The Assembly's text page takes no print number and always shows the
+        # active print, so its link belongs to that print only.
+        if active_version in amendments:
+            html_key = active_version
+        else:
+            html_key = list(amendments)[-1] if amendments else None
+        for amendment_key, amendment in amendments.items():
             version = amendment["printNo"]
 
-            html_url = (
-                "http://assembly.state.ny.us/leg/?sh=printbill&bn="
-                "{}&term={}&Text=Y".format(bill_id, self.term_start_year)
-            )
-            bill.add_version_link(
-                version, html_url, on_duplicate="ignore", media_type="text/html"
-            )
+            if amendment_key == html_key:
+                html_url = (
+                    "http://assembly.state.ny.us/leg/?sh=printbill&bn="
+                    "{}&term={}&Text=Y".format(bill_id, self.term_start_year)
+                )
+                bill.add_version_link(
+                    version, html_url, on_duplicate="ignore", media_type="text/html"
+                )
 
             pdf_url = "http://legislation.nysenate.gov/pdf/bills/{}/{}".format(
                 self.term_start_year, version
@@ -486,6 +493,27 @@ class NYBillScraper(Scraper):
                 companion_bill_session = "-".join([str(start_year), str(end_year)])
                 bill.add_related_bill(
                     companion_bill_id, companion_bill_session, relation_type="companion"
+                )
+
+        if bill_active_version:
+            # The formal title printed on the bill ("AN ACT to amend ...").
+            act_clause = " ".join((bill_active_version.get("actClause") or "").split())
+            if act_clause and act_clause != title:
+                bill.add_title(act_clause, note="Act clause")
+
+            # Senate sponsor's memos come with the print in the API answer;
+            # the Senate's page for that print shows the memo.
+            if (bill_active_version.get("memo") or "").strip():
+                print_no = bill_active_version["printNo"]
+                memo_url = "{}/amendment/{}".format(
+                    senate_url.replace("http://", "https://"),
+                    active_version or "original",
+                )
+                bill.add_document_link(
+                    f"Sponsor's Memo ({print_no})",
+                    memo_url,
+                    media_type="text/html",
+                    on_duplicate="ignore",
                 )
 
         for item in bill_data["previousVersions"]["items"]:
