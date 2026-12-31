@@ -70,10 +70,18 @@ class UnitedStates(State):
             "name": "119th Congress",
             "start_date": "2025-01-03",
             "end_date": "2027-01-03",
+            "active": False,
+        },
+        {
+            "classification": "primary",
+            "identifier": "120",
+            "name": "120th Congress",
+            "start_date": "2027-01-03",
+            "end_date": "2029-01-03",
             "active": True,
         },
     ]
     ignored_scraped_sessions = []
 
     def get_session_list(self):
-        return ["112", "113", "114", "115", "116", "117", "118", "119"]
+        return ["112", "113", "114", "115", "116", "117", "118", "119", "120"]
