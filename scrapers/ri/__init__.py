@@ -144,6 +144,15 @@ class RhodeIsland(State):
                 ],
             },
         },
+        {
+            "_scraped_name": "2027",
+            "classification": "primary",
+            "identifier": "2027",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-05",
+            "end_date": "2027-06-30",
+            "active": True,
+        },
     ]
     ignored_scraped_sessions = [
         "2015",
