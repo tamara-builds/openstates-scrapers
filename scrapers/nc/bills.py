@@ -11,6 +11,56 @@ from collections import defaultdict
 eastern = pytz.timezone("US/Eastern")
 
 
+def vote_roll(vdoc):
+    """(option, name) for each member listed on a roll-call vote page."""
+    # Each party's block under each option is a "row ncga-row-no-gutters" div. Unaffiliated
+    # members have their own block, which also carries "mt-2", so match the class by token.
+    # The "mt-3" rows only hold two party blocks side by side: skip them, or those names
+    # would be read twice.
+    vote_table = vdoc.xpath(
+        "//div[contains(concat(' ', normalize-space(@class), ' '), ' ncga-row-no-gutters ')]"
+        "[not(contains(concat(' ', normalize-space(@class), ' '), ' mt-3 '))]"
+    )
+
+    # Grabs names for how people voted
+    for row in vote_table:
+        votes_names = []
+        row = row.text_content()
+        if "None" in row:
+            vote_type = "Nope"
+        elif "Ayes (" in row:
+            row = row.replace("\n", ";")
+            votes_names = row.strip().split(";")[2:-1]
+            vote_type = "yes"
+        elif "Noes (" in row:
+            row = row.replace("\n", ";")
+            votes_names = row.strip().split(";")[2:-1]
+            vote_type = "no"
+        elif "Excused Absence (" in row:
+            row = row.replace("\n", ";")
+            votes_names = row.strip().split(";")[2:-1]
+            vote_type = "absent"
+        elif "Not Voting (" in row:
+            row = row.replace("\n", ";")
+            votes_names = row.strip().split(";")[2:-1]
+            vote_type = "not voting"
+        elif "Excused Vote (" in row:
+            row = row.replace("\n", ";")
+            votes_names = row.strip().split(";")[2:-1]
+            vote_type = "excused"
+        else:
+            vote_type = "Not a vote"
+        if votes_names:
+            for name in votes_names:
+                # Resolves names that have '(Chair)' in them
+                name = name.split("(")[0].strip()
+                # Adds a space to names inbetween initial and last name
+                # eg: L.Johnson -> L. Johnson
+                if name[1] == "." and name[2] != " ":
+                    name = name[:2] + " " + name[2:]
+                yield vote_type, name
+
+
 class NCBillScraper(Scraper):
     archived_votes = defaultdict(lambda: defaultdict(list))
 
@@ -331,46 +381,8 @@ class NCBillScraper(Scraper):
             data = self.get(result_link).text
             vdoc = lxml.html.fromstring(data)
 
-            # only one table that looks like this
-            vote_table = vdoc.xpath("//div[@class='row ncga-row-no-gutters']")
-
-            # Grabs names for how people voted
-            for row in vote_table:
-                votes_names = []
-                row = row.text_content()
-                if "None" in row:
-                    vote_type = "Nope"
-                elif "Ayes (" in row:
-                    row = row.replace("\n", ";")
-                    votes_names = row.strip().split(";")[2:-1]
-                    vote_type = "yes"
-                elif "Noes (" in row:
-                    row = row.replace("\n", ";")
-                    votes_names = row.strip().split(";")[2:-1]
-                    vote_type = "no"
-                elif "Excused Absence (" in row:
-                    row = row.replace("\n", ";")
-                    votes_names = row.strip().split(";")[2:-1]
-                    vote_type = "absent"
-                elif "Not Voting (" in row:
-                    row = row.replace("\n", ";")
-                    votes_names = row.strip().split(";")[2:-1]
-                    vote_type = "not voting"
-                elif "Excused Vote (" in row:
-                    row = row.replace("\n", ";")
-                    votes_names = row.strip().split(";")[2:-1]
-                    vote_type = "excused"
-                else:
-                    vote_type = "Not a vote"
-                if votes_names:
-                    for name in votes_names:
-                        # Resolves names that have '(Chair)' in them
-                        name = name.split("(")[0].strip()
-                        # Adds a space to names inbetween initial and last name
-                        # eg: L.Johnson -> L. Johnson
-                        if name[1] == "." and name[2] != " ":
-                            name = name[:2] + " " + name[2:]
-                        ve.vote(vote_type, name)
+            for vote_type, name in vote_roll(vdoc):
+                ve.vote(vote_type, name)
 
             yield ve
 
