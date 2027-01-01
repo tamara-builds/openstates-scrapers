@@ -10,9 +10,34 @@ from .utils import index_legislators, get_timezone, url_fix, SESSION_KEYS
 
 logger = logging.getLogger("openstates")
 
-digest_and_readability_score_regex = re.compile(
-    r".+\(Flesch Readability Score: [0-9.]+\)\."
+# One "Digest: ... (Flesch Readability Score: N)." sentence. On an amended measure the current
+# digest is bold (<b>...</b>) and the replaced one follows in brackets and italics ([<i>...</i>]).
+# Each is matched with its own markup, lazily, so the summary after them keeps no stray tags.
+# The score is written several ways: "Score:", "Score", "score:", "Test:", extra spaces, no
+# final period.
+_SCORE = r"\(\s*Flesch\s+Readability\s+(?:Score|Test)\s*:?\s*[0-9.]+\s*\)\.?"
+replaced_digest_regex = re.compile(
+    r"\[\s*<i>\s*Digest:.*?" + _SCORE + r"\s*</i>\s*\]", re.S | re.I
 )
+current_digest_regex = re.compile(
+    r"(?:<b>\s*)?Digest:(?P<text>.*?)" + _SCORE + r"(?:\s*</b>)?", re.S | re.I
+)
+
+
+def split_measure_summary(summary):
+    """MeasureSummary holds a short plain-language digest (with its readability score) and
+    then the longer summary. Returns (digest, summary): the current digest's sentence, or None,
+    and the longer summary without any digest, whitespace collapsed."""
+    rest = replaced_digest_regex.sub(" ", summary)
+    digest = None
+    match = current_digest_regex.search(rest)
+    if match:
+        digest = re.sub(r"\s+", " ", match.group("text")).strip() or None
+        rest = rest[: match.start()] + " " + rest[match.end() :]
+    # Closing tags with nothing before them (some source text starts with a stray "</b>").
+    rest = re.sub(r"^(?:\s*</[bi]>)+", "", rest)
+    rest = re.sub(r"\s+", " ", rest).strip()
+    return digest, rest
 
 
 class ORBillScraper(Scraper):
@@ -70,13 +95,13 @@ class ORBillScraper(Scraper):
                 classification=self.bill_types[measure["MeasurePrefix"][1:]],
             )
             if measure.get("MeasureSummary", None):
-                # MeasureSummary actually incdes two abstracts: a "digest" + readability score
-                # and a slightly longer version. These are concatenated together
-                # the longer version seems more useful so just cutting out the "digest" text
-                abstract = measure["MeasureSummary"]
-                abstract = re.sub(digest_and_readability_score_regex, "", abstract)
-                abstract = re.sub(r"\s+", " ", abstract)
-                bill.add_abstract(abstract.strip(), note="summary")
+                # MeasureSummary holds two abstracts: a plain-language "digest" (with its
+                # readability score) and a longer summary. Each is kept, with its own note.
+                digest, abstract = split_measure_summary(measure["MeasureSummary"])
+                if abstract:
+                    bill.add_abstract(abstract, note="summary")
+                if digest:
+                    bill.add_abstract(digest, note="digest")
 
             if measure["RelatingTo"] is None:
                 self.warning("No bill title for {}, skipping.".format(bid))
