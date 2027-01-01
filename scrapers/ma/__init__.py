@@ -24,6 +24,7 @@ def get_fallback_hardcoded_sessions(url):
         "192nd",
         "193rd",
         "194th",
+        "195th",
     ]
     return list(hard_coded_session_list)
 
@@ -128,6 +129,17 @@ class Massachusetts(State):
             "end_date": "2026-07-31",
             "active": True,
             "extras": {"house_speaker": "Mariano"},
+        },
+        {
+            "_scraped_name": "195th",
+            "classification": "primary",
+            "identifier": "195th",
+            "name": "195th Legislature (2027-2028)",
+            # The 195th General Court convenes on the first Wednesday of January 2027
+            "start_date": "2027-01-06",
+            # TODO: update end_date (formal sessions end July 31 of the second year)
+            "end_date": "2028-07-31",
+            "active": False,
         },
     ]
     ignored_scraped_sessions = ["185th"]
