@@ -232,6 +232,15 @@ class Oregon(State):
             "end_date": "2026-03-09",
             "active": True,
         },
+        {
+            "_scraped_name": "2027 Regular Session",
+            "identifier": "2027R1",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-11",
+            # TODO: update end_date (odd-year sessions run at most 160 days)
+            "end_date": "2027-06-30",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "2025-2026 Mock Interim",
