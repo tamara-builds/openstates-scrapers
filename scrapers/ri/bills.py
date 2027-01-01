@@ -82,6 +82,37 @@ BILL_STRING_FLAGS = {
 BILL_TITLE_RE = re.compile(r"ENTITLED,\s+([^(]+)(\(.+\))?")
 
 
+# The question on a vote page is the run of lines at the end of its header block, after the bill's
+# title: "Approval of Amendment", "ARTICLE 10" / "PASSAGE" / "AS AMENDED", "PASSAGE" /
+# "Notwithstanding the veto" / "of the Governor.". The Senate adds a generic "Passage" after the
+# question ("Approval of Amendment" / "Passage"), and the House a bare "PASSAGE" before
+# "PASSAGE OF AMENDMENT"; those generic lines aren't the question.
+QUESTION_LINE = re.compile(
+    r"^(article\s+\d+|passage\b.*|as amended|in concurrence|approval of\b.*"
+    r"|notwithstanding\b.*|[o0]f the governor\.?)$",
+    re.IGNORECASE,
+)
+
+
+def vote_motion(headers):
+    lines = [h.strip() for h in headers if h and h.strip()]
+    question = []
+    while lines and QUESTION_LINE.match(lines[-1]):
+        question.insert(0, lines.pop())
+    if not question:
+        # no line we know as a question (e.g. a title as the last line): as before
+        return headers[-1].strip()
+    if len(question) > 1 and question[-1].lower() == "passage":
+        question.pop()
+    if (
+        len(question) > 1
+        and question[0].lower() == "passage"
+        and question[1].lower().startswith("passage")
+    ):
+        question.pop(0)
+    return " ".join(question)
+
+
 class RIBillScraper(Scraper):
     # when scraping votes we only get 'S101' so we can't tie them to their parent bill
     # so we keep a dict of (chamber, number) -> bill_id from the bill scrape to be used in the
@@ -459,7 +490,7 @@ class RIBillScraper(Scraper):
             self.warning("No metainf for this bill. Aborting snag")
             return ret
 
-        motion = headers[-1].strip()
+        motion = vote_motion(headers)
         bill_metainf["extra"] = {"motion": motion}
 
         votes = []
