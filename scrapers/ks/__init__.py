@@ -103,6 +103,16 @@ class Kansas(State):
             "end_date": "2026-04-10",
             "active": True,
         },
+        {
+            "_scraped_name": "b2027_28",
+            "classification": "primary",
+            "identifier": "2027-2028",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-11",
+            # TODO: update end_date
+            "end_date": "2028-05-31",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "li_2012",
