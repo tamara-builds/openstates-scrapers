@@ -29,6 +29,16 @@ class NorthernMarianaIslands(State):
             "end_date": "2026-12-31",
             "active": True,
         },
+        {
+            "_scraped_name": "25",
+            "identifier": "25",
+            "name": "25th Commonwealth Legislature",
+            # TODO: confirm the start date (the Legislature convenes on the second Monday of
+            # January after the election)
+            "start_date": "2027-01-11",
+            "end_date": "2028-12-31",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = []
 
