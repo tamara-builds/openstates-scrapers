@@ -157,3 +157,55 @@ def test_law_citations_follow_the_pager_and_skip_other_bills():
     s.add_law_citations(other, "2026", "Chapter 001")
     assert "general_laws_sections" not in other.extras
     assert [c["citation"] for c in other.citations] == ["Chapter 001"]
+
+
+def test_subjects_not_honoured_skips_all_subjects_and_goes_on(monkeypatch):
+    monkeypatch.setattr(bills, "bill_subjects", None)
+    # the first category runs, the second comes back unrun: no bill keeps any subject
+    monkeypatch.setattr(
+        bills, "get_postable_subjects", lambda: {"Abortion": "131", "Taxation": "115"}
+    )
+    monkeypatch.setattr(bills, "get_default_headers", lambda url: {"__EVENTTARGET": ""})
+    s = scraper()
+    warnings = []
+    s.warning = lambda msg, *a, **k: warnings.append(msg)
+    s.jurisdiction = SimpleNamespace(
+        legislative_sessions=[{"identifier": "2026", "extras": {}}]
+    )
+
+    def post(url, data):
+        if data.get("__EVENTTARGET") == "ctl00$rilinContent$cbYear":
+            return SimpleNamespace(text=page("status-year-2026.html"))
+        if data["ctl00$rilinContent$cbCategory"] == "131":
+            return SimpleNamespace(text=page("status-subject-abortion-2026.html"))
+        return SimpleNamespace(text=page("status-subject-not-run.html"))
+
+    s.post = post
+    got = {}
+
+    def scrape_bills(chamber, session, subjects):
+        got[chamber] = subjects
+        return iter(())
+
+    s.scrape_bills = scrape_bills
+    s.scrape_chamber_votes = lambda chamber, session: iter(())
+    assert list(s.scrape(session="2026")) == []
+    assert got == {"upper": {}, "lower": {}}
+    assert "RI subjects skipped: subject search not honoured (Taxation)" in warnings
+
+
+def test_subjects_http_error_still_stops(monkeypatch):
+    import pytest
+    import requests
+
+    monkeypatch.setattr(bills, "bill_subjects", None)
+    monkeypatch.setattr(bills, "get_postable_subjects", lambda: {"Abortion": "131"})
+    monkeypatch.setattr(bills, "get_default_headers", lambda url: {"__EVENTTARGET": ""})
+    s = scraper()
+
+    def post(url, data):
+        raise requests.HTTPError("403 Client Error: Forbidden")
+
+    s.post = post
+    with pytest.raises(requests.HTTPError):
+        s.get_subject_bill_dict("2026")

@@ -57,6 +57,10 @@ def get_default_headers(page):
     return headers
 
 
+class SubjectSearchNotHonoured(Exception):
+    """The status site answered a subject search without running it."""
+
+
 def form_state(page):
     """The fields a browser would post back from an ASP.NET page: selected options, checked
     boxes and the hidden state; no other buttons."""
@@ -268,8 +272,13 @@ class RIBillScraper(Scraper):
             self.info(f"Fetching bills subject mapping for {subject}")
             page = self.post(SEARCH_URL, data=default_headers).text
             if "Please select criteria for the search." in page:
-                raise ValueError(f"RI subject search was not run for {subject}")
-            blocks = self.parse_results_page(page)
+                raise SubjectSearchNotHonoured(
+                    f"subject search not honoured ({subject})"
+                )
+            try:
+                blocks = self.parse_results_page(page)
+            except ValueError as e:
+                raise SubjectSearchNotHonoured(f"{e} ({subject})") from None
             blocks = blocks[1:-1]
             blocks = self.digest_results_page(blocks)
             for block in blocks:
@@ -494,7 +503,13 @@ class RIBillScraper(Scraper):
         # One POST per category (about 330). Disabled upstream on 2024-01-04 because early in a
         # session almost no bill has a subject yet; govbot keeps it on so subjects arrive as the
         # Legislature assigns them.
-        subjects = self.get_subject_bill_dict(session)
+        # A refusal or an HTTP error still stops the scrape; a search the site doesn't run drops
+        # subjects for this run only (all of them, so no bill gets half its subjects).
+        try:
+            subjects = self.get_subject_bill_dict(session)
+        except SubjectSearchNotHonoured as e:
+            self.warning(f"RI subjects skipped: {e}")
+            subjects = {}
 
         # each chamber's vote pages include roll calls on the other chamber's bills
         for chamber in chambers:
