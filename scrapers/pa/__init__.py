@@ -107,6 +107,17 @@ class Pennsylvania(State):
             "active": True,
             "extras": {"session_year": "2025"},
         },
+        {
+            "_scraped_name": "2027-2028 Regular Session",
+            "classification": "primary",
+            "identifier": "2027-2028",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-05",
+            # TODO: placeholder end date, following the 2025-2026 session's pattern
+            "end_date": "2028-11-30",
+            "active": True,
+            "extras": {"session_year": "2027"},
+        },
     ]
     ignored_scraped_sessions = [
         "1965-1966 Special Session #1",
