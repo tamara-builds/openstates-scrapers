@@ -200,6 +200,16 @@ class Wisconsin(State):
             "end_date": "2026-05-25",
             "active": True,
         },
+        {
+            "_scraped_name": "2027 Regular Session",
+            "classification": "primary",
+            "identifier": "2027",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-04",
+            # TODO: placeholder end date, following the 2025 session's pattern
+            "end_date": "2028-05-25",
+            "active": True,
+        },
     ]
     ignored_scraped_sessions = [
         "January 2020 Special Session",
