@@ -532,7 +532,7 @@ class NYBillScraper(Scraper):
         # memo. Fetch it to link only bills that have one.
         url = assembly_url + "&default_fld=&leg_video=&Memo=Y"
         try:
-            page = self.get(url, verify=False).text
+            page = self.get(url).text
         except requests.exceptions.RequestException as e:
             self.warning(f"{bill_id}: Assembly memo page failed: {e}")
             return
