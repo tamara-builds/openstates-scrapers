@@ -57,6 +57,30 @@ def get_default_headers(page):
     return headers
 
 
+def form_state(page):
+    """The fields a browser would post back from an ASP.NET page: selected options, checked
+    boxes and the hidden state; no other buttons."""
+    doc = lxml.html.fromstring(page)
+    headers = {}
+    for el in doc.xpath("//*[@name]"):
+        name = el.attrib["name"]
+        kind = el.attrib.get("type")
+        if el.tag == "select":
+            chosen = el.xpath("./option[@selected]")
+            headers[name] = chosen[0].attrib.get("value", "") if chosen else ""
+        elif kind in ("radio", "checkbox"):
+            if "checked" in el.attrib:
+                headers[name] = el.attrib.get("value", "on")
+        elif kind in ("submit", "button"):
+            continue
+        else:
+            headers[name] = (el.attrib.get("value") or "").strip()
+    headers["__EVENTTARGET"] = ""
+    headers["__EVENTARGUMENT"] = ""
+    headers["__LASTFOCUS"] = ""
+    return headers
+
+
 SEARCH_URL = "https://status.rilegislature.gov/"
 
 BILL_NAME_TRANSLATIONS = {
@@ -80,6 +104,48 @@ BILL_STRING_FLAGS = {
 }
 
 BILL_TITLE_RE = re.compile(r"ENTITLED,\s+([^(]+)(\(.+\))?")
+
+
+def translate_bill_id(raw):
+    """'House Bill No. 7122\xa0 SUB A' -> 'HB7122'."""
+    for name, prefix in BILL_NAME_TRANSLATIONS.items():
+        if raw[: len(name)] == name:
+            return prefix + raw[len(name) + 1 :].split()[0]
+    return raw
+
+
+def version_html_url(pdf_url):
+    """The web-page copy of a bill text sits beside its PDF, same name, .htm."""
+    if pdf_url.lower().endswith(".pdf"):
+        return pdf_url[: -len(".pdf")] + ".htm"
+    return None
+
+
+SECTION_LIST_URL = "https://status.rilegislature.gov/section_list.aspx?session={}"
+# the pager's links, quotes written as &#39; in the page
+PAGER_RE = re.compile(
+    r"__doPostBack\((?:'|&#39;)grdSection(?:'|&#39;),(?:'|&#39;)Page\$(\d+)"
+)
+
+
+def parse_section_rows(page):
+    """Rows of the General Laws Section List: (title, section, action, bill, law, article,
+    law_url, article_url); and the page numbers its pager links to."""
+    doc = lxml.html.fromstring(page)
+    rows = []
+    for tr in doc.xpath("//table[@id='grdSection']/tr[td]"):
+        cells = tr.xpath("./td")
+        if len(cells) < 6:
+            continue
+        text = [" ".join(td.text_content().split()) for td in cells[:6]]
+        urls = []
+        for td in cells[4:6]:
+            onclick = td.xpath("string(.//a/@onclick)")
+            found = re.search(r"window\.open\('([^']+)'", onclick)
+            urls.append(found.group(1) if found else None)
+        rows.append(tuple(text) + tuple(urls))
+    pages = {int(n) for n in PAGER_RE.findall(page)}
+    return rows, pages
 
 
 # The question on a vote page is the run of lines at the end of its header block, after the bill's
@@ -186,23 +252,28 @@ class RIBillScraper(Scraper):
         ret = {}
         subjects = get_postable_subjects()
         self.info("getting subjects (total=%s)", len(subjects))
+        # A category search is only honoured once the year has been chosen on the page (the
+        # year list posts back), so choose it first and post every category from that state.
+        year_headers = get_default_headers(SEARCH_URL)
+        year_headers["ctl00$rilinContent$cbYear"] = session
+        year_headers["__EVENTTARGET"] = "ctl00$rilinContent$cbYear"
+        year_page = self.post(SEARCH_URL, data=year_headers).text
+        year_state = form_state(year_page)
         for subject in subjects:
-            default_headers = get_default_headers(SEARCH_URL)
-
+            default_headers = dict(year_state)
             default_headers["ctl00$rilinContent$cbCategory"] = subjects[subject]
             default_headers["ctl00$rilinContent$cbYear"] = session
+            default_headers["ctl00$rilinContent$cmdReport"] = "Enter"
 
             self.info(f"Fetching bills subject mapping for {subject}")
-            blocks = self.parse_results_page(
-                self.post(SEARCH_URL, data=default_headers).text
-            )
+            page = self.post(SEARCH_URL, data=default_headers).text
+            if "Please select criteria for the search." in page:
+                raise ValueError(f"RI subject search was not run for {subject}")
+            blocks = self.parse_results_page(page)
             blocks = blocks[1:-1]
             blocks = self.digest_results_page(blocks)
             for block in blocks:
-                try:
-                    ret[block].append(subject)
-                except KeyError:
-                    ret[block] = [subject]
+                ret.setdefault(translate_bill_id(block), []).append(subject)
         bill_subjects = ret
         return bill_subjects
 
@@ -271,11 +342,6 @@ class RIBillScraper(Scraper):
 
                 for block in blocks:
                     bill = blocks[block]
-                    subs = []
-                    try:
-                        subs = subjects[bill["bill_id"]]
-                    except KeyError:
-                        pass
 
                     title_match = BILL_TITLE_RE.match(bill["title"])
                     title = title_match[1].strip()
@@ -283,18 +349,8 @@ class RIBillScraper(Scraper):
                     if title_match[2]:
                         abstract = title_match[2].strip("() ")
 
-                    billid = bill["bill_id"]
-                    try:
-                        subs = subjects[bill["bill_id"]]
-                    except KeyError:
-                        subs = []
-
-                    for b in BILL_NAME_TRANSLATIONS:
-                        if billid[: len(b)] == b:
-                            billid = (
-                                BILL_NAME_TRANSLATIONS[b]
-                                + billid[len(b) + 1 :].split()[0]
-                            )
+                    billid = translate_bill_id(bill["bill_id"])
+                    subs = subjects.get(billid, [])
 
                     b = Bill(
                         billid,
@@ -322,6 +378,16 @@ class RIBillScraper(Scraper):
                         b.add_version_link(
                             href.text, href.attrib["href"], media_type="application/pdf"
                         )
+                        # the web-page copy of the same text (substitutes, RI's amendments,
+                        # included), beside the PDF under the same name
+                        html_url = version_html_url(href.attrib["href"])
+                        if html_url:
+                            b.add_version_link(
+                                href.text, html_url, media_type="text/html"
+                            )
+
+                    if "chapter" in bill:
+                        self.add_law_citations(b, session, bill["chapter"])
 
                     for sponsor in sponsors:
                         b.add_sponsorship(
@@ -333,6 +399,78 @@ class RIBillScraper(Scraper):
 
                     b.add_source(SEARCH_URL)
                     yield b
+
+    def add_law_citations(self, bill, session, chapter_line):
+        """An enacted bill: its public law, and each General Laws section it amends, adds or
+        repeals, from the Law Revision Office's section list (one search per enacted bill)."""
+        number = re.findall(r"\d+", bill.identifier)[0]
+        chamber_letter = bill.identifier[0]
+        chapter = re.findall(r"\d+", chapter_line)
+        if chapter:
+            bill.add_citation(
+                f"Rhode Island Public Laws {session}",
+                f"Chapter {chapter[0]}",
+                citation_type="chapter",
+            )
+
+        url = SECTION_LIST_URL.format(session)
+        try:
+            state = form_state(self.get(url).text)
+            search = dict(state)
+            search["txtBill"] = number
+            search["btnSearch"] = "Search"
+            page = self.post(url, data=search).text
+            rows, pages = parse_section_rows(page)
+            seen_pages = {1}
+            while True:
+                later = sorted(n for n in pages if n not in seen_pages)
+                if not later:
+                    break
+                seen_pages.add(later[0])
+                turn = form_state(page)
+                turn["__EVENTTARGET"] = "grdSection"
+                turn["__EVENTARGUMENT"] = f"Page${later[0]}"
+                page = self.post(url, data=turn).text
+                more, pages = parse_section_rows(page)
+                rows.extend(more)
+        except Exception as e:
+            self.warning(f"{bill.identifier}: section list failed: {e}")
+            return
+
+        sections = []
+        seen = set()
+        # the list is searched by number alone: keep this bill's rows only ("H7127Aaa")
+        own = re.compile(rf"{chamber_letter}0*{number}(?![0-9])[A-Za-z]*")
+        for (
+            _title,
+            section,
+            action,
+            row_bill,
+            law,
+            article,
+            law_url,
+            article_url,
+        ) in rows:
+            if not own.fullmatch(row_bill) or (section, action, article) in seen:
+                continue
+            seen.add((section, action, article))
+            sections.append(
+                {
+                    "section": section,
+                    "action": action,
+                    "public_law": law,
+                    "article": article,
+                }
+            )
+            if section not in {c["citation"] for c in bill.citations}:
+                bill.add_citation(
+                    "Rhode Island General Laws",
+                    section,
+                    citation_type="final",
+                    url=article_url or law_url,
+                )
+        if sections:
+            bill.extras["general_laws_sections"] = sections
 
     def scrape(self, chamber=None, session=None):
         chambers = [chamber] if chamber is not None else ["upper", "lower"]
@@ -353,12 +491,10 @@ class RIBillScraper(Scraper):
                     "roll calls will list the title"
                 )
 
-        # NOTE: disabled by showerst 2024-01-04
-        # this is making 350 POST requests because there are almost no subjects
-        # assigned yet, but the 2023 subjects are still posted.
-        # possibly restore this later.
-        # subjects = self.get_subject_bill_dict(session)
-        subjects = {}
+        # One POST per category (about 330). Disabled upstream on 2024-01-04 because early in a
+        # session almost no bill has a subject yet; govbot keeps it on so subjects arrive as the
+        # Legislature assigns them.
+        subjects = self.get_subject_bill_dict(session)
 
         # each chamber's vote pages include roll calls on the other chamber's bills
         for chamber in chambers:
